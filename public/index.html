@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Offline Chat App</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f0f2f5;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .container {
+            width: 90%;
+            max-width: 800px;
+            height: 80vh;
+            background-color: white;
+            border-radius: 10px;
+            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .header {
+            background-color: #4CAF50;
+            color: white;
+            padding: 20px;
+            text-align: center;
+        }
+
+        .chat-container {
+            flex: 1;
+            padding: 20px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .message {
+            padding: 10px;
+            margin-bottom: 10px;
+            border-radius: 10px;
+            max-width: 70%;
+        }
+
+        .received {
+            background-color: #e5e5ea;
+            align-self: flex-start;
+        }
+
+        .sent {
+            background-color: #dcf8c6;
+            align-self: flex-end;
+        }
+
+        .username {
+            font-weight: bold;
+            margin-bottom: 5px;
+            font-size: 0.9em;
+        }
+
+        .timestamp {
+            font-size: 0.7em;
+            color: #666;
+            text-align: right;
+            margin-top: 5px;
+        }
+
+        .system-message {
+            text-align: center;
+            color: #666;
+            font-style: italic;
+            margin: 10px 0;
+            font-size: 0.9em;
+        }
+
+        .typing-indicator {
+            color: #666;
+            font-size: 0.8em;
+            margin: 10px 0;
+        }
+
+        .input-container {
+            display: flex;
+            padding: 20px;
+            border-top: 1px solid #eee;
+            background-color: white;
+        }
+
+        #messageInput {
+            flex: 1;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            margin-right: 10px;
+        }
+
+        #sendButton {
+            padding: 10px 20px;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+
+        #sendButton:hover {
+            background-color: #45a049;
+        }
+
+        .users-list {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: white;
+            padding: 10px;
+            border-radius: 5px;
+            box-shadow: 0 0 5px rgba(0,0,0,0.1);
+            max-width: 150px;
+        }
+
+        .login-screen {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            padding: 20px;
+        }
+
+        .login-input {
+            padding: 10px;
+            margin: 10px;
+            width: 200px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+        }
+
+        .login-button {
+            padding: 10px 20px;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Offline Chat App</h1>
+        </div>
+        
+        <div id="loginScreen" class="login-screen">
+            <h2>Welcome to Offline Chat</h2>
+            <input type="text" id="usernameInput" class="login-input" placeholder="Enter your name" maxlength="20">
+            <button id="loginButton" class="login-button">Join Chat</button>
+        </div>
+        
+        <div id="chatScreen" style="display: none;">
+            <div class="chat-container" id="chatContainer">
+                <!-- Messages will appear here -->
+            </div>
+            
+            <div class="input-container">
+                <input type="text" id="messageInput" placeholder="Type your message...">
+                <button id="sendButton">Send</button>
+            </div>
+        </div>
+        
+        <div class="users-list" id="usersList">
+            <strong>Online Users:</strong>
+            <div id="usersListContent"></div>
+        </div>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        const socket = io();
+        let username = '';
+        let isTyping = false;
+        let typingTimeout;
+
+        // DOM Elements
+        const loginScreen = document.getElementById('loginScreen');
+        const chatScreen = document.getElementById('chatScreen');
+        const usernameInput = document.getElementById('usernameInput');
+        const loginButton = document.getElementById('loginButton');
+        const chatContainer = document.getElementById('chatContainer');
+        const messageInput = document.getElementById('messageInput');
+        const sendButton = document.getElementById('sendButton');
+        const usersListContent = document.getElementById('usersListContent');
+
+        // Join chat event
+        loginButton.addEventListener('click', () => {
+            const enteredUsername = usernameInput.value.trim();
+            if (enteredUsername) {
+                username = enteredUsername;
+                socket.emit('join', username);
+                loginScreen.style.display = 'none';
+                chatScreen.style.display = 'block';
+                messageInput.focus();
+            } else {
+                alert('Please enter a username');
+            }
+        });
+
+        // Send message event
+        sendButton.addEventListener('click', sendMessage);
+        messageInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        });
+
+        // Typing indicator
+        messageInput.addEventListener('input', () => {
+            if (!isTyping) {
+                socket.emit('typing', { isTyping: true });
+                isTyping = true;
+            }
+            
+            clearTimeout(typingTimeout);
+            typingTimeout = setTimeout(() => {
+                socket.emit('typing', { isTyping: false });
+                isTyping = false;
+            }, 1000);
+        });
+
+        function sendMessage() {
+            const message = messageInput.value.trim();
+            if (message) {
+                socket.emit('sendMessage', { message });
+                messageInput.value = '';
+                
+                // Show sent message locally
+                addMessageToChat({
+                    username: username,
+                    text: message,
+                    timestamp: new Date().toLocaleTimeString(),
+                    isOwn: true
+                });
+            }
+        }
+
+        function addMessageToChat(messageData) {
+            const messageDiv = document.createElement('div');
+            messageDiv.classList.add('message');
+            messageDiv.classList.add(messageData.isOwn ? 'sent' : 'received');
+            
+            messageDiv.innerHTML = `
+                <div class="username">${messageData.username}</div>
+                <div>${messageData.text}</div>
+                <div class="timestamp">${messageData.timestamp}</div>
+            `;
+            
+            chatContainer.appendChild(messageDiv);
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
+        function addSystemMessage(text) {
+            const systemDiv = document.createElement('div');
+            systemDiv.classList.add('system-message');
+            systemDiv.textContent = text;
+            chatContainer.appendChild(systemDiv);
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
+        function updateUsersList(users) {
+            usersListContent.innerHTML = '';
+            users.forEach(user => {
+                const userElement = document.createElement('div');
+                userElement.textContent = user;
+                usersListContent.appendChild(userElement);
+            });
+        }
+
+        // Socket event listeners
+        socket.on('receiveMessage', (message) => {
+            addMessageToChat({
+                username: message.username,
+                text: message.text,
+                timestamp: message.timestamp,
+                isOwn: false
+            });
+        });
+
+        socket.on('userJoined', (message) => {
+            addSystemMessage(message);
+        });
+
+        socket.on('userLeft', (message) => {
+            addSystemMessage(message);
+        });
+
+        socket.on('userTyping', (data) => {
+            // Clear any existing typing indicators
+            const existingTyping = document.querySelector('.typing-indicator');
+            if (existingTyping) {
+                existingTyping.remove();
+            }
+            
+            if (data.isTyping) {
+                const typingDiv = document.createElement('div');
+                typingDiv.classList.add('typing-indicator');
+                typingDiv.textContent = `${data.username} is typing...`;
+                chatContainer.appendChild(typingDiv);
+                chatContainer.scrollTop = chatContainer.scrollHeight;
+            }
+        });
+
+        socket.on('usersList', (users) => {
+            updateUsersList(users);
+        });
+
+        // Load initial messages
+        fetch('/api/messages')
+            .then(response => response.json())
+            .then(messages => {
+                messages.forEach(msg => {
+                    addMessageToChat({
+                        username: msg.username,
+                        text: msg.text,
+                        timestamp: msg.timestamp,
+                        isOwn: false
+                    });
+                });
+            });
+    </script>
+</body>
+</html>
